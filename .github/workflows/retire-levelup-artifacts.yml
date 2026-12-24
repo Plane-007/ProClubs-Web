@@ -1,0 +1,35 @@
+name: Remove archived LevelUp run files
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/retire-levelup-artifacts.yml']
+permissions:
+  actions: write
+jobs:
+  remove-archives:
+    if: github.repository == 'Plane-007/ProClubs-Web' && github.event.before == 'd9beed7ca6645a81b856cdae903a0e2bb6545cb3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete only previously inventoried LevelUp artifacts
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const items = [[17732702697,"github-pages",51499591809],[17715494635,"github-pages",51459401365],[17686934369,"github-pages",51393690102],[17650732314,"github-pages",51306459799]];
+            const {owner, repo} = context.repo;
+            const list = () => github.paginate(github.rest.actions.listArtifactsForRepo, {owner, repo, per_page: 100});
+            const before = await list();
+            const remove = [];
+            for (const [id, name, run] of items) {
+              const artifact = before.find(a => a.id === id);
+              if (!artifact || artifact.expired) continue;
+              if (artifact.name !== name || artifact.workflow_run?.id !== run) throw Error('Unexpected artifact metadata for ' + id);
+              remove.push(id);
+            }
+            for (const artifact_id of remove) {
+              await github.rest.actions.deleteArtifact({owner, repo, artifact_id});
+            }
+            const after = await list();
+            const pending = after.filter(a => items.some(item => item[0] === a.id) && !a.expired);
+            core.info('Deleted: ' + remove.length + ', pending: ' + pending.length);
+            if (pending.length) core.setFailed('Archived artifacts still present');
